@@ -13,7 +13,8 @@ window.electronAPI.onWsContent((data, pairs) => {
         const { price, trend } = data[i]
         const cls = price.includes('↓') ? 'down' : 'up'
         const cst = trend > 0 ? 'up' : 'down'
-        return `<p class="coin-item"><span class="${cst} md">${i.toUpperCase()}: </span><span class="${cls}">${price}</span><span class="${cst} sm">${trend}%</span></p>`
+        const label = i.endsWith('.f') ? `${i.slice(0, -2).toUpperCase()}(F)` : i.toUpperCase()
+        return `<p class="coin-item"><span class="${cst} md">${label}: </span><span class="${cls}">${price}</span><span class="${cst} sm">${trend}%</span></p>`
     })
 
     dom.innerHTML = arr.join('')
