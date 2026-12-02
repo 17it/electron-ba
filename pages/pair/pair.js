@@ -22,7 +22,7 @@ function readFile() {
 function submit() {
     var dom = document.getElementById('pairs')
 
-    fileData.pairs = dom.value.split(',').map(i => `${i}${sufix}`)
+    fileData.pairs = dom.value.split(',').map(i => i.trim()).filter(Boolean).map(i => `${i}${sufix}`)
     const str = JSON.stringify(fileData, null, 2)
 
     window.electronAPI.writeFile({

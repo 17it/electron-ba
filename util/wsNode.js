@@ -8,11 +8,12 @@ const { app, net } = require('electron');
  * 使用nodejs带的包ws连socket（即使退出当前窗口也能继续执行）
  */
 const reconnectTimeout = 2000 // 尝试重连的时间间隔
-let isReconnecting = false // 用于记录当前是否处于重连的状态
+let reconnectTimer = null
 const sufix = 'usdt@kline_1m'
 const wsObj = { }
 let pairs = []
 let socket
+let isManualClosing = false
 
 // 获取小数点后不为0的位数
 function getDecimalPlaces(num) {
@@ -40,12 +41,30 @@ function getNowDay() {
     return `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`
 }
 
+// 清理旧的 WebSocket 连接
+function cleanupSocket() {
+    if (!socket) { return }
+    isManualClosing = true
+    try {
+        socket.onopen = null
+        socket.onmessage = null
+        socket.onerror = null
+        socket.onclose = null
+        if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
+            socket.terminate ? socket.terminate() : socket.close()
+        }
+    } catch (_) {}
+    socket = null
+    isManualClosing = false
+}
+
 // 连binance的websocket
 function connectWs (callBack) {
-    if (isReconnecting) { return }
-    isReconnecting = true
-    setTimeout(() => {
-        isReconnecting = false
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer)
+    }
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null
         startConnect(callBack)
     }, reconnectTimeout)
 }
@@ -96,22 +115,44 @@ function getTicket() {
 }
 
 function startConnect(callBack){
-    const url = path.join(app.getPath('userData'), './config.yaml')
+    const url = path.join(app.getPath('userData'), 'config.yaml')
 
     fs.readFile(url, 'utf8', (err, dataStr) => {
+        if (err || !dataStr) {
+            console.error('read config error:', err)
+            return
+        }
+
+        let conf
+        try {
+            conf = JSON.parse(dataStr)
+        } catch (parseErr) {
+            console.error('parse config error:', parseErr)
+            return
+        }
+
         priceBase = {}
-        const conf = JSON.parse(dataStr)
-        const options = [].concat(conf.pairs).map(i => {
-            const el = i.replace(sufix, '')
-            if (el.includes(':')) {
-                const arr = el.split(':')
-                priceBase[arr[0]] = arr[1]
-                return `${arr[0]}${sufix}`
-            }
-            return `${el}${sufix}`
-        })
+        const options = [].concat(conf.pairs || [])
+            .map(i => String(i).trim())
+            .filter(Boolean)
+            .map(i => {
+                const el = i.replace(sufix, '')
+                if (el.includes(':')) {
+                    const arr = el.split(':')
+                    priceBase[arr[0]] = arr[1]
+                    return `${arr[0]}${sufix}`
+                }
+                return `${el}${sufix}`
+            })
+
+        if (!options.length) {
+            return
+        }
+
         pairs = [].concat(options).map(i => i.replace(sufix, ''))
         priceReminds = conf.reminds || []
+
+        cleanupSocket()
 
         const connect = () => {
             let opt = {}
@@ -176,14 +217,17 @@ function startConnect(callBack){
                     }
 
                     const rm = priceReminds.filter(i => i.includes(`${coin}:`))
-                    if (rm.length && lastPrice) {
+                    const prevNum = lastPrice ? parseFloat(lastPrice) : NaN
+                    const currNum = parseFloat(cl)
+                    if (rm.length && !Number.isNaN(prevNum) && !Number.isNaN(currNum)) {
                         rm.forEach(i => {
-                            const p = i.split(':')[1]
-                            if (p && lastPrice < p && p < cl) {
-                                callBack('notify', `${coin}的价格达到${p}`)
+                            const targetNum = parseFloat(i.split(':')[1])
+                            if (Number.isNaN(targetNum)) { return }
+                            if (prevNum < targetNum && targetNum <= currNum) {
+                                callBack('notify', `${coin}的价格达到${targetNum}`)
                             }
-                            if (p && lastPrice > p && p > cl) {
-                                callBack('notify', `${coin}的价格跌破${p}`)
+                            if (prevNum > targetNum && targetNum >= currNum) {
+                                callBack('notify', `${coin}的价格跌破${targetNum}`)
                             }
                         })
                     }
@@ -198,26 +242,27 @@ function startConnect(callBack){
             }
         }
 
+        let hasScheduledReconnect = false
+        const scheduleReconnect = (reason) => {
+            if (isManualClosing || hasScheduledReconnect) { return }
+            hasScheduledReconnect = true
+            callBack('notify', 'ws连接断开，正在重连...')
+            callBack(reason)
+        }
+
         //连接失败
         socket.onerror = function(evt){
-            //关闭连接
-            socket.close();
-            callBack('notify', 'ws连接断开，正在重连...')
-            setTimeout(() => {
-                callBack('error')
-            },2000)
-
             console.log("onerror " + JSON.stringify(evt));
+            try {
+                socket && socket.close();
+            } catch (_) {}
+            scheduleReconnect('error')
         }
 
         // 连接关闭
         socket.onclose = function(evt){
-            callBack('notify', 'ws连接断开，正在重连...')
-            setTimeout(() => {
-                callBack('close')
-            },2000)
-
             console.log("onclose " + JSON.stringify(evt));
+            scheduleReconnect('close')
         }
 
         return socket;

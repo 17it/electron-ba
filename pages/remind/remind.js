@@ -21,7 +21,7 @@ function readFile() {
 function submit() {
     var dom = document.getElementById('remind')
 
-    fileData.reminds = dom.value.split(',')
+    fileData.reminds = dom.value.split(',').map(i => i.trim()).filter(Boolean)
     const str = JSON.stringify(fileData, null, 2)
 
     window.electronAPI.writeFile({

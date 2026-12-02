@@ -1,7 +1,4 @@
 const { contextBridge, ipcRenderer } = require('electron/renderer')
-const path = require('node:path')
-const fs= require('fs')
-let userPath = ''
 
 window.addEventListener('DOMContentLoaded', () => {
     const replaceText = (selector, text) => {
@@ -27,20 +24,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // 关闭窗口
     closeWindow: (type) => ipcRenderer.send('closeWindow', type),
 
-    // 读取文件
+    // 读取文件（通过主进程 IPC，兼容 sandbox 模式）
     readFile: (opt) => {
-        const url = path.join(userPath, opt.path)
-        fs.readFile(url, 'utf8', (err, dataStr) => {
-            opt.cb && opt.cb(err, dataStr)
-        })
+        ipcRenderer.invoke('readFile', opt.path)
+            .then((dataStr) => opt.cb && opt.cb(null, dataStr))
+            .catch((err) => opt.cb && opt.cb(err))
     },
 
-    // 写入文件
+    // 写入文件（通过主进程 IPC，兼容 sandbox 模式）
     writeFile: (opt) => {
-        const url = path.join(userPath, opt.path)
-        fs.writeFile(url, opt.str, (err) => {
-            opt.cb && opt.cb(err)
-        })
+        ipcRenderer.invoke('writeFile', opt.path, opt.str)
+            .then(() => opt.cb && opt.cb(null))
+            .catch((err) => opt.cb && opt.cb(err))
     },
 
     // socket内容更新
@@ -49,7 +44,3 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // 窗口隐身、取消隐身
     onWinInvisible: (cb) => ipcRenderer.on('winInvisible', (_event, value) => cb(value))
 })
-
-// 获取 userData 的路径 - app.getPath只能在主进程中调用，所以这里初始化的时候从main.js获取
-ipcRenderer.send('getUserPath')
-ipcRenderer.on('got-user-path', (event, arg) => userPath = arg)
