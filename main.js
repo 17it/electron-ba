@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Notification, Menu, Tray, nativeImage, ipcMain, net } = require('electron')
+const { app, BrowserWindow, Notification, Menu, Tray, nativeImage, ipcMain, net, screen } = require('electron')
 const { connectWs } = require('./util/wsNode')
 const path = require('node:path')
 const fs = require('fs')
@@ -444,6 +444,29 @@ function setRemind() {
     pairRemind.loadFile('pages/remind/remind.html')
 }
 
+// 计算行情弹窗跟随主窗口的位置
+function getChartWindowPosition(width, height) {
+    if (!mainWin || mainWin.isDestroyed()) {
+        return {}
+    }
+
+    const mainBounds = mainWin.getBounds()
+    const { workArea } = screen.getDisplayMatching(mainBounds)
+    const gap = 10
+
+    // 优先放在主窗口右侧；右侧空间不足时放左侧
+    let x = mainBounds.x + mainBounds.width + gap
+    if (x + width > workArea.x + workArea.width) {
+        x = mainBounds.x - width - gap
+    }
+    x = Math.max(workArea.x, Math.min(x, workArea.x + workArea.width - width))
+
+    let y = mainBounds.y
+    y = Math.max(workArea.y, Math.min(y, workArea.y + workArea.height - height))
+
+    return { x: Math.round(x), y: Math.round(y) }
+}
+
 // 打开行情图弹窗
 function openChartWindow(pair) {
     const raw = String(pair || '').trim().toLowerCase()
@@ -452,17 +475,27 @@ function openChartWindow(pair) {
     const title = isFutures ? `${baseCoin}(F) 合约行情` : `${baseCoin} 现货行情`
 
     if (chartWin && !chartWin.isDestroyed()) {
+        const { width, height } = chartWin.getBounds()
+        const pos = getChartWindowPosition(width, height)
+        if (pos.x !== undefined && pos.y !== undefined) {
+            chartWin.setPosition(pos.x, pos.y)
+        }
         chartWin.setTitle(title)
         chartWin.loadFile('pages/chart/chart.html', { query: { pair: raw } })
         chartWin.focus()
         return
     }
 
+    const defaultWidth = 480
+    const defaultHeight = 290
+    const pos = getChartWindowPosition(defaultWidth, defaultHeight)
+
     chartWin = new BrowserWindow({
-        width: 480,
-        height: 290,
+        width: defaultWidth,
+        height: defaultHeight,
         minWidth: 440,
         minHeight: 240,
+        ...pos,
         frame: false,
         transparent: true,
         backgroundColor: '#00000000',
