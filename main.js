@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Notification, Menu, Tray, nativeImage, ipcMain } = require('electron')
+const { app, BrowserWindow, Notification, Menu, Tray, nativeImage, ipcMain, net } = require('electron')
 const { connectWs } = require('./util/wsNode')
 const path = require('node:path')
 const fs = require('fs')
@@ -10,6 +10,7 @@ let mainWin
 let pairWin
 let pairRemind
 let proxyWin
+let chartWin
 
 /**
  * 有两种方法可以链接websocket
@@ -201,6 +202,67 @@ function setListener() {
         const url = path.join(app.getPath('userData'), filePath)
         await fs.promises.writeFile(url, str, 'utf8')
     })
+
+    // 双击币种打开 K 线/分时图弹窗
+    ipcMain.on('openChart', (_event, pair) => {
+        if (pair) {
+            openChartWindow(pair)
+        }
+    })
+
+    // 主窗口自定义拖拽
+    let dragStartBounds = null
+    ipcMain.on('dragMainStart', () => {
+        if (mainWin && !mainWin.isDestroyed()) {
+            dragStartBounds = mainWin.getBounds()
+        }
+    })
+    ipcMain.on('dragMainMove', (_event, dx, dy) => {
+        if (mainWin && !mainWin.isDestroyed() && dragStartBounds) {
+            mainWin.setBounds({
+                x: Math.round(dragStartBounds.x + dx),
+                y: Math.round(dragStartBounds.y + dy),
+                width: dragStartBounds.width,
+                height: dragStartBounds.height
+            })
+        }
+    })
+
+    // 获取 K 线历史数据（现货 / U本位合约）
+    ipcMain.handle('fetchKlines', async (_event, { pair, interval = '1m', limit = 120 }) => {
+        const raw = String(pair || '').trim().toLowerCase()
+        const isFutures = raw.endsWith('.f')
+        const baseCoin = isFutures ? raw.slice(0, -2) : raw
+        const symbol = `${baseCoin}usdt`.toUpperCase()
+        const baseUrl = isFutures
+            ? 'https://fapi.binance.com/fapi/v1/klines'
+            : 'https://api.binance.com/api/v3/klines'
+        const url = `${baseUrl}?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}&limit=${Number(limit) || 120}`
+
+        return new Promise((resolve, reject) => {
+            const request = net.request(url)
+            request.on('response', (response) => {
+                let data = ''
+                response.on('data', (chunk) => {
+                    data += chunk
+                })
+                response.on('end', () => {
+                    try {
+                        const json = JSON.parse(data)
+                        if (Array.isArray(json)) {
+                            resolve(json)
+                        } else {
+                            reject(new Error(json?.msg || '获取K线数据失败'))
+                        }
+                    } catch (err) {
+                        reject(err)
+                    }
+                })
+            })
+            request.on('error', reject)
+            request.end()
+        })
+    })
 }
 
 // 菜单栏
@@ -380,6 +442,42 @@ function setRemind() {
     // pairRemind.webContents.openDevTools()
 
     pairRemind.loadFile('pages/remind/remind.html')
+}
+
+// 打开行情图弹窗
+function openChartWindow(pair) {
+    const raw = String(pair || '').trim().toLowerCase()
+    const isFutures = raw.endsWith('.f')
+    const baseCoin = (isFutures ? raw.slice(0, -2) : raw).toUpperCase()
+    const title = isFutures ? `${baseCoin}(F) 合约行情` : `${baseCoin} 现货行情`
+
+    if (chartWin && !chartWin.isDestroyed()) {
+        chartWin.setTitle(title)
+        chartWin.loadFile('pages/chart/chart.html', { query: { pair: raw } })
+        chartWin.focus()
+        return
+    }
+
+    chartWin = new BrowserWindow({
+        width: 480,
+        height: 290,
+        minWidth: 440,
+        minHeight: 240,
+        frame: false,
+        transparent: true,
+        backgroundColor: '#00000000',
+        hasShadow: false,
+        opacity: 0.82,
+        title,
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            preload: path.join(__dirname, 'preload.js')
+        }
+    })
+
+    chartWin.setAlwaysOnTop(true)
+    chartWin.loadFile('pages/chart/chart.html', { query: { pair: raw } })
 }
 
 app.whenReady().then(() => {

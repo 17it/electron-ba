@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>行情图</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            color: #222;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .chart-container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            padding: 6px 10px 8px;
+            background: rgba(255, 255, 255, 0.85);
+            border: 1px solid rgba(0, 0, 0, 0.08);
+            border-radius: 8px;
+        }
+
+        .chart-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding-bottom: 5px;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+            -webkit-app-region: drag;
+        }
+
+        .coin-title-wrap {
+            display: flex;
+            align-items: baseline;
+            gap: 5px;
+            min-width: 0;
+            white-space: nowrap;
+        }
+
+        .coin-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: #111;
+            flex-shrink: 0;
+        }
+
+        .market-badge {
+            font-size: 10px;
+            padding: 0 4px;
+            border-radius: 3px;
+            background: rgba(238, 244, 255, 0.9);
+            color: #2563eb;
+            font-weight: 500;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .market-badge.futures {
+            background: rgba(255, 244, 229, 0.9);
+            color: #d97706;
+        }
+
+        .live-price {
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .live-change {
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        .up { color: #16a34a; }
+        .down { color: #dc2626; }
+
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+            white-space: nowrap;
+            -webkit-app-region: no-drag;
+        }
+
+        .btn-group {
+            display: inline-flex;
+            border: 1px solid #e5e7eb;
+            border-radius: 4px;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+
+        .ctrl-btn {
+            border: none;
+            background: rgba(255, 255, 255, 0.8);
+            color: #555;
+            font-size: 10px;
+            padding: 2px 5px;
+            cursor: pointer;
+            border-right: 1px solid #e5e7eb;
+            white-space: nowrap;
+            transition: background 0.15s, color 0.15s;
+        }
+
+        .close-btn {
+            border: none;
+            background: transparent;
+            color: #888;
+            font-size: 13px;
+            line-height: 1;
+            padding: 2px 4px;
+            cursor: pointer;
+            border-radius: 3px;
+        }
+
+        .close-btn:hover {
+            background: rgba(0, 0, 0, 0.08);
+            color: #222;
+        }
+
+        .ctrl-btn:last-child {
+            border-right: none;
+        }
+
+        .ctrl-btn:hover {
+            background: #f3f4f6;
+        }
+
+        .ctrl-btn.active {
+            background: #2563eb;
+            color: #fff;
+        }
+
+        .legend-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 10px;
+            color: #666;
+            padding: 3px 2px 2px;
+            min-height: 18px;
+        }
+
+        .legend-items {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .legend-dot {
+            display: inline-block;
+            width: 10px;
+            height: 2px;
+            vertical-align: middle;
+            margin-right: 4px;
+        }
+
+        .canvas-wrap {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+        }
+
+        #klineCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: crosshair;
+        }
+
+        .status-tip {
+            position: absolute;
+            inset: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            color: #888;
+            background: rgba(255, 255, 255, 0.8);
+        }
+    </style>
+</head>
+<body>
+    <div class="chart-container">
+        <div class="chart-header">
+            <div class="coin-title-wrap">
+                <span id="coinTitle" class="coin-title">--</span>
+                <span id="marketBadge" class="market-badge">现货</span>
+                <span id="livePrice" class="live-price">--</span>
+                <span id="liveChange" class="live-change">--</span>
+            </div>
+
+            <div class="controls">
+                <div class="btn-group" id="modeGroup">
+                    <button class="ctrl-btn active" data-mode="line">分时</button>
+                    <button class="ctrl-btn" data-mode="candle">K线</button>
+                </div>
+                <div class="btn-group" id="intervalGroup">
+                    <button class="ctrl-btn active" data-interval="1m">1m</button>
+                    <button class="ctrl-btn" data-interval="5m">5m</button>
+                    <button class="ctrl-btn" data-interval="15m">15m</button>
+                    <button class="ctrl-btn" data-interval="1h">1h</button>
+                    <button class="ctrl-btn" data-interval="4h">4h</button>
+                    <button class="ctrl-btn" data-interval="1d">1d</button>
+                </div>
+                <button class="close-btn" id="closeBtn" title="关闭 (Esc)">×</button>
+            </div>
+        </div>
+
+        <div class="legend-bar">
+            <div class="legend-items" id="legendItems">
+                <span><i class="legend-dot" style="background:#3b82f6;"></i>价格</span>
+                <span><i class="legend-dot" style="background:#111827;"></i>均线</span>
+            </div>
+            <div id="hoverInfo">加载中...</div>
+        </div>
+
+        <div class="canvas-wrap">
+            <canvas id="klineCanvas"></canvas>
+            <div id="statusTip" class="status-tip">正在加载行情数据...</div>
+        </div>
+    </div>
+
+    <script src="./chart.js"></script>
+</body>
+</html>

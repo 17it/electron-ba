@@ -42,5 +42,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onWsContent: (cb) => ipcRenderer.on('wsContent', (_event, value, pairs) => cb(value, pairs)),
 
     // 窗口隐身、取消隐身
-    onWinInvisible: (cb) => ipcRenderer.on('winInvisible', (_event, value) => cb(value))
+    onWinInvisible: (cb) => ipcRenderer.on('winInvisible', (_event, value) => cb(value)),
+
+    // 打开币种行情弹窗
+    openChart: (pair) => ipcRenderer.send('openChart', pair),
+
+    // 获取K线数据
+    fetchKlines: (opt) => ipcRenderer.invoke('fetchKlines', opt),
+
+    // 主窗口自定义拖拽
+    dragMainStart: () => ipcRenderer.send('dragMainStart'),
+    dragMainMove: (dx, dy) => ipcRenderer.send('dragMainMove', dx, dy)
 })
